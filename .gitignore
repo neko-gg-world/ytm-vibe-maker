@@ -1,0 +1,37 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environment & Secrets
+.env
+.env.local
+browser.json
+oauth.json
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Frontend & Mobile
+frontend/node_modules/
+frontend/dist/
+mobile/node_modules/
+mobile/.expo/
+mobile/dist/
+node_modules/
+dist/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

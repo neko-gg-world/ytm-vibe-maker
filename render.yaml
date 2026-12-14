@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: vibesync-api
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    disk:
+      name: vibesync-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: DEMO_MODE
+        value: "false"
+      - key: DATABASE_PATH
+        value: /data/vibesync.db
+      - key: YTM_AUTH_PATH
+        value: /data/browser.json
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: API_AUTH_TOKEN
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: YTM_AUTH_JSON
+        sync: false

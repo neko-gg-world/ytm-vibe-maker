@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx","./src/types.ts","./src/components/customplaylistcontrols.tsx","./src/components/historypanel.tsx","./src/components/playlistpreview.tsx","./src/components/savesharebar.tsx","./src/components/setupbanner.tsx","./src/components/vibecontrols.tsx","./src/hooks/usecopyfeedback.ts"],"version":"5.9.3"}
