@@ -25,6 +25,12 @@
     },
     "plugins": [
       "expo-secure-store"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "b5b77ae3-41a8-4b7a-949a-6c3a0bc7a852"
+      }
+    },
+    "owner": "rukaf"
   }
 }

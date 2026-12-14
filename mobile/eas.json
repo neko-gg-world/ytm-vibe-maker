@@ -14,13 +14,13 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_BACKEND_URL": "https://your-vibesync-api.onrender.com"
+        "EXPO_PUBLIC_BACKEND_URL": "https://vibesync-api-dmcg.onrender.com"
       }
     },
     "production": {
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_BACKEND_URL": "https://your-vibesync-api.onrender.com"
+        "EXPO_PUBLIC_BACKEND_URL": "https://vibesync-api-dmcg.onrender.com"
       }
     }
   }
