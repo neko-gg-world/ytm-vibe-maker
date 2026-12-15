@@ -342,3 +342,20 @@ def test_update_ytm_auth_validates_and_persists_browser_json(tmp_path: Path) -> 
         assert resp.json()["saved"] is True
         assert auth_file.is_file()
         assert client.get("/api/health").json()["ytm_configured"] is True
+
+
+def test_health_recognizes_ytm_authorization_and_cookie_env_fallback(tmp_path: Path) -> None:
+    db_file = tmp_path / "hdr_auth.db"
+    app = create_app()
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        demo_mode=False,
+        gemini_api_key="",
+        ytm_auth_path=str(tmp_path / "missing_browser.json"),
+        ytm_authorization="SAPISIDHASH 123_abc",
+        ytm_cookie="SAPISID=xyz",
+        database_path=str(db_file),
+    )
+
+    with TestClient(app) as client:
+        health = client.get("/api/health").json()
+        assert health["ytm_configured"] is True

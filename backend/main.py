@@ -24,6 +24,7 @@ from backend.ytm_client import (
     YTMAuthError,
     YTMClient,
     YTMPlaylistError,
+    parse_auth_json_forgiving,
 )
 
 
@@ -192,6 +193,8 @@ def get_ytm_client(settings: Settings = Depends(get_settings)) -> YTMClient:
         auth_path=auth_path,
         demo_mode=settings.demo_mode,
         auth_json=settings.ytm_auth_json,
+        auth_authorization=settings.ytm_authorization,
+        auth_cookie=settings.ytm_cookie,
     )
 
 
@@ -298,14 +301,9 @@ def create_app() -> FastAPI:
         cfg: Settings = Depends(get_settings),
     ) -> YTMAuthUpdateResponse:
         try:
-            parsed = json.loads(payload.auth_json)
-        except json.JSONDecodeError as exc:
-            raise HTTPException(status_code=400, detail=f"Invalid JSON: {exc}") from exc
-        if not isinstance(parsed, dict) or not parsed:
-            raise HTTPException(
-                status_code=400,
-                detail="Auth payload must be a non-empty JSON object (browser.json / oauth.json).",
-            )
+            parsed = parse_auth_json_forgiving(payload.auth_json)
+        except YTMAuthError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         target = Path(cfg.ytm_auth_path)
         if str(target.parent) not in ("", "."):

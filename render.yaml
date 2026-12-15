@@ -25,3 +25,7 @@ services:
         sync: false
       - key: YTM_AUTH_JSON
         sync: false
+      - key: YTM_AUTHORIZATION
+        sync: false
+      - key: YTM_COOKIE
+        sync: false

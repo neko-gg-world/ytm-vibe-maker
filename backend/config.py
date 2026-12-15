@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.5-flash-lite"
     ytm_auth_path: str = "browser.json"
     ytm_auth_json: str = ""
+    ytm_authorization: str = ""
+    ytm_cookie: str = ""
     api_auth_token: str = ""
     database_path: str = "vibesync.db"
     cors_origins: str = "*"

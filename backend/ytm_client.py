@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -29,6 +30,38 @@ class YTMAuthError(RuntimeError):
 
 class YTMPlaylistError(RuntimeError):
     """Raised when YouTube Music rejects a playlist create or edit request."""
+
+
+def _clean_header_value(value: str) -> str:
+    """Strip accidental leading/trailing whitespace and embedded newlines from header values."""
+    return re.sub(r"[\r\n]+", "", value).strip()
+
+
+def build_browser_auth_dict(authorization: str, cookie: str) -> dict[str, str]:
+    """Build a ytmusicapi browser auth header dict from Authorization and Cookie values."""
+    return {
+        "Accept": "*/*",
+        "Authorization": _clean_header_value(authorization),
+        "Content-Type": "application/json",
+        "Cookie": _clean_header_value(cookie),
+        "X-Goog-AuthUser": "0",
+        "x-origin": "https://music.youtube.com",
+    }
+
+
+def parse_auth_json_forgiving(raw: str) -> dict[str, Any]:
+    """Parse browser/oauth JSON tolerating stray newlines inside string values."""
+    cleaned = raw.strip()
+    try:
+        parsed = json.loads(cleaned, strict=False)
+    except json.JSONDecodeError as exc:
+        raise YTMAuthError(f"Invalid YTM_AUTH_JSON payload: {exc}") from exc
+    if not isinstance(parsed, dict) or not parsed:
+        raise YTMAuthError("YTM_AUTH_JSON must be a non-empty JSON object.")
+    return {
+        key: _clean_header_value(val) if isinstance(val, str) else val
+        for key, val in parsed.items()
+    }
 
 
 class SearchResult(BaseModel):
@@ -208,17 +241,23 @@ class YTMClient:
         demo_mode: bool = False,
         ytm_instance: Any | None = None,
         auth_json: str | None = None,
+        auth_authorization: str | None = None,
+        auth_cookie: str | None = None,
     ) -> None:
         self.auth_path = Path(auth_path) if auth_path else None
         self.auth_json = (auth_json or "").strip() or None
+        self.auth_authorization = _clean_header_value(auth_authorization or "") or None
+        self.auth_cookie = _clean_header_value(auth_cookie or "") or None
         self.demo_mode = demo_mode
         self._client: Any | None = ytm_instance
 
     def is_authenticated(self) -> bool:
-        """Return True if a live ytmusicapi client, auth file, or inline auth JSON is configured."""
+        """Return True if a live client, auth file, header pair, or inline JSON is configured."""
         if self._client is not None:
             return True
         if self.auth_path is not None and self.auth_path.is_file():
+            return True
+        if self.auth_authorization and self.auth_cookie:
             return True
         return bool(self.auth_json)
 
@@ -228,18 +267,17 @@ class YTMClient:
         if self.auth_path is not None and self.auth_path.is_file():
             self._client = YTMusic(str(self.auth_path))
             return self._client
+        if self.auth_authorization and self.auth_cookie:
+            headers = build_browser_auth_dict(self.auth_authorization, self.auth_cookie)
+            self._client = YTMusic(headers)
+            return self._client
         if self.auth_json:
-            try:
-                parsed = json.loads(self.auth_json)
-            except json.JSONDecodeError as exc:
-                raise YTMAuthError(f"Invalid YTM_AUTH_JSON payload: {exc}") from exc
-            if not isinstance(parsed, dict):
-                raise YTMAuthError("YTM_AUTH_JSON must be a JSON object.")
+            parsed = parse_auth_json_forgiving(self.auth_json)
             self._client = YTMusic(parsed)
             return self._client
         raise YTMAuthError(
-            "YouTube Music auth file not found. Run `ytmusicapi browser` to generate "
-            "browser.json, paste it in Settings, or enable DEMO_MODE=true."
+            "YouTube Music auth not configured. Set YTM_AUTHORIZATION + YTM_COOKIE, "
+            "provide browser.json, or enable DEMO_MODE=true."
         )
 
     def get_history(self, now: datetime | None = None) -> list[HistoryEntryInput]:

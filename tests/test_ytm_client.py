@@ -137,3 +137,83 @@ def test_auth_json_env_config_and_validation(monkeypatch: pytest.MonkeyPatch) ->
     bad_client = YTMClient(auth_path="missing.json", demo_mode=False, auth_json="not-json")
     with pytest.raises(YTMAuthError, match="Invalid YTM_AUTH_JSON"):
         bad_client.get_history()
+
+
+def test_authorization_and_cookie_fallback_builds_clean_browser_auth(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    class DummyYTMusic:
+        def __init__(self, auth: object) -> None:
+            captured["auth"] = auth
+
+        def get_history(self) -> list[dict[str, object]]:
+            return []
+
+    monkeypatch.setattr("backend.ytm_client.YTMusic", DummyYTMusic)
+
+    client = YTMClient(
+        auth_path="missing.json",
+        demo_mode=False,
+        auth_json='{"Cookie": "broken unterminated',
+        auth_authorization="  SAPISIDHASH 1700000000_abcdef\r\n",
+        auth_cookie="  SAPISID=xyz123;\n__Secure-3PAPISID=abc456  \r\n",
+    )
+    assert client.is_authenticated() is True
+    assert client.get_history() == []
+    assert captured["auth"] == {
+        "Accept": "*/*",
+        "Authorization": "SAPISIDHASH 1700000000_abcdef",
+        "Content-Type": "application/json",
+        "Cookie": "SAPISID=xyz123;__Secure-3PAPISID=abc456",
+        "X-Goog-AuthUser": "0",
+        "x-origin": "https://music.youtube.com",
+    }
+
+
+def test_auth_json_tolerates_raw_newlines_inside_string_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    class DummyYTMusic:
+        def __init__(self, auth: object) -> None:
+            captured["auth"] = auth
+
+        def get_history(self) -> list[dict[str, object]]:
+            return []
+
+    monkeypatch.setattr("backend.ytm_client.YTMusic", DummyYTMusic)
+
+    multiline_cookie_json = (
+        '{\n  "Authorization": "SAPISIDHASH 123_abc",\n'
+        '  "Cookie": "SAPISID=part1;\npart2=val\r\n"\n}'
+    )
+    client = YTMClient(
+        auth_path="missing.json",
+        demo_mode=False,
+        auth_json=multiline_cookie_json,
+    )
+    assert client.is_authenticated() is True
+    assert client.get_history() == []
+    assert captured["auth"] == {
+        "Authorization": "SAPISIDHASH 123_abc",
+        "Cookie": "SAPISID=part1;part2=val",
+    }
+
+
+def test_built_browser_auth_dict_is_accepted_by_real_ytmusic() -> None:
+    from ytmusicapi import YTMusic
+    from ytmusicapi.auth.types import AuthType
+
+    from backend.ytm_client import build_browser_auth_dict
+
+    headers = build_browser_auth_dict(
+        "  SAPISIDHASH 1700000000_deadbeef\n",
+        "__Secure-3PAPISID=fake_sapisid;\nVISITOR_INFO1_LIVE=abc  ",
+    )
+    ytm = YTMusic(headers)
+    assert ytm.auth_type == AuthType.BROWSER
+    assert ytm.sapisid == "fake_sapisid"
+    assert ytm.origin == "https://music.youtube.com"
