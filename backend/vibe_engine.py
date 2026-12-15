@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import logging
+import time
+from collections.abc import Callable
 from typing import Any
 
 from google import genai
@@ -9,6 +12,41 @@ from google.genai import types
 from pydantic import BaseModel, Field
 
 from backend.db import HistorySummary
+
+logger = logging.getLogger(__name__)
+
+FALLBACK_MODELS: tuple[str, ...] = (
+    "gemini-3.8-flash",
+    "gemini-3.1-flash-lite",
+    "gemini-4-hydrogen",
+)
+RETRY_BACKOFF_SECONDS: tuple[float, ...] = (1.0, 2.0)
+
+
+def _extract_status_code(exc: Exception) -> int | None:
+    """Extract an HTTP status code from google-genai APIError or similar exceptions."""
+    for attr in ("code", "status_code"):
+        val = getattr(exc, attr, None)
+        if isinstance(val, int):
+            return val
+    msg = str(exc).upper()
+    if "503" in msg or "UNAVAILABLE" in msg or "OVERLOADED" in msg:
+        return 503
+    if "429" in msg or "RESOURCE_EXHAUSTED" in msg or "TOO MANY REQUESTS" in msg:
+        return 429
+    if "404" in msg or "NOT_FOUND" in msg:
+        return 404
+    return None
+
+
+def _is_retryable_error(exc: Exception) -> bool:
+    """Return True for transient 503/429 Gemini errors worth retrying with backoff."""
+    return _extract_status_code(exc) in (429, 503)
+
+
+def _should_fallback_model(exc: Exception) -> bool:
+    """Return True when Gemini should fall back to the next candidate model."""
+    return _extract_status_code(exc) in (404, 429, 503)
 
 
 class VibeEngineError(RuntimeError):
@@ -256,11 +294,25 @@ class VibeEngine:
         model: str = "gemini-3.5-flash-lite",
         demo_mode: bool = False,
         genai_client: Any | None = None,
+        fallback_models: tuple[str, ...] = FALLBACK_MODELS,
+        retry_backoffs: tuple[float, ...] = RETRY_BACKOFF_SECONDS,
+        sleep_fn: Callable[[float], None] = time.sleep,
     ) -> None:
         self.api_key = api_key
         self.model = model
         self.demo_mode = demo_mode
         self._client = genai_client
+        self._fallback_models = fallback_models
+        self._retry_backoffs = retry_backoffs
+        self._sleep = sleep_fn
+
+    def _candidate_models(self) -> list[str]:
+        """Return deduplicated ordered model list: primary followed by fallbacks."""
+        candidates = [self.model]
+        for fallback in self._fallback_models:
+            if fallback not in candidates:
+                candidates.append(fallback)
+        return candidates
 
     def is_configured(self) -> bool:
         """Return True if a Gemini API key or injected client is available."""
@@ -276,36 +328,73 @@ class VibeEngine:
         self._client = genai.Client(api_key=self.api_key.strip())
         return self._client
 
+    def _generate_with_retry_and_fallback(
+        self,
+        contents: str,
+        config: types.GenerateContentConfig,
+    ) -> tuple[Any, str]:
+        """Call Gemini with 1s/2s exponential backoff on 503/429 and model fallback."""
+        client = self._get_client()
+        last_exc: Exception | None = None
+
+        for model_name in self._candidate_models():
+            for attempt in range(len(self._retry_backoffs) + 1):
+                try:
+                    response = client.models.generate_content(
+                        model=model_name,
+                        contents=contents,
+                        config=config,
+                    )
+                    return response, model_name
+                except Exception as exc:
+                    last_exc = exc
+                    if _is_retryable_error(exc) and attempt < len(self._retry_backoffs):
+                        delay = self._retry_backoffs[attempt]
+                        logger.warning(
+                            "Gemini model %s returned transient error (%s); "
+                            "retrying in %.1fs (attempt %d/%d).",
+                            model_name,
+                            exc,
+                            delay,
+                            attempt + 1,
+                            len(self._retry_backoffs),
+                        )
+                        self._sleep(delay)
+                        continue
+                    if _should_fallback_model(exc):
+                        logger.warning(
+                            "Gemini model %s unavailable (%s); trying next fallback model.",
+                            model_name,
+                            exc,
+                        )
+                        break
+                    raise VibeEngineError(f"Gemini generation failed: {exc}") from exc
+
+        raise VibeEngineError(f"Gemini generation failed: {last_exc}") from last_exc
+
     def test_connection(self) -> tuple[bool, str]:
-        """Verify live connectivity to Gemini API."""
+        """Verify live connectivity to Gemini API (with retry and model fallback)."""
         if not self.is_configured():
             return False, "No Gemini API key configured. Add your key in Settings or .env."
-        client = self._get_client()
         try:
-            response = client.models.generate_content(
-                model=self.model,
+            response, used_model = self._generate_with_retry_and_fallback(
                 contents="Reply with OK.",
                 config=types.GenerateContentConfig(max_output_tokens=10, temperature=0.0),
             )
             text = (getattr(response, "text", None) or "").strip()
-            return True, f"Connected to {self.model}" + (f" ({text})" if text else "")
+            return True, f"Connected to {used_model}" + (f" ({text})" if text else "")
         except Exception as exc:
             return False, f"Gemini connection failed: {exc}"
 
     def _call_gemini_structured(self, prompt: str) -> VibePlaylistSchema:
-        client = self._get_client()
-        try:
-            response = client.models.generate_content(
-                model=self.model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=VibePlaylistSchema,
-                    temperature=0.8,
-                ),
-            )
-        except Exception as exc:
-            raise VibeEngineError(f"Gemini generation failed: {exc}") from exc
+        response, _used_model = self._generate_with_retry_and_fallback(
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=VibePlaylistSchema,
+                temperature=0.8,
+            ),
+        )
 
         parsed = getattr(response, "parsed", None)
         if isinstance(parsed, VibePlaylistSchema):

@@ -122,3 +122,103 @@ def test_custom_playlist_live_mode_with_mocked_gemini() -> None:
     )
     assert result.playlist_title == "Tokyo Neon Cruising"
     assert len(result.tracks) == 20
+
+
+def _fake_playlist_response(title: str = "Fallback Mix") -> MagicMock:
+    fake_tracks = [
+        RecommendedTrack(title=f"Track {i}", artist=f"Artist {i}", reason="Fits vibe")
+        for i in range(20)
+    ]
+    resp = MagicMock()
+    resp.parsed = VibePlaylistSchema(
+        playlist_title=title,
+        vibe_analysis="Atmospheric synthwave.",
+        tracks=fake_tracks,
+    )
+    resp.text = "OK"
+    return resp
+
+
+def test_retries_transient_503_and_429_with_exponential_backoff() -> None:
+    sleeps: list[float] = []
+    mock_client = MagicMock()
+    mock_client.models.generate_content.side_effect = [
+        RuntimeError("503 UNAVAILABLE: high demand"),
+        RuntimeError("429 RESOURCE_EXHAUSTED: rate limit"),
+        _fake_playlist_response("Recovered Mix"),
+    ]
+
+    engine = VibeEngine(
+        api_key="fake-key",
+        model="gemini-3.5-flash-lite",
+        demo_mode=False,
+        genai_client=mock_client,
+        sleep_fn=sleeps.append,
+    )
+    result = engine.generate_playlist(history=_sample_history())
+
+    assert result.playlist_title == "Recovered Mix"
+    assert sleeps == [1.0, 2.0]
+    called_models = [c.kwargs["model"] for c in mock_client.models.generate_content.call_args_list]
+    assert called_models == [
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash-lite",
+    ]
+
+
+def test_falls_back_through_models_when_primary_stays_503() -> None:
+    sleeps: list[float] = []
+    calls: list[str] = []
+
+    def fake_generate(*, model: str, **_kwargs: object) -> MagicMock:
+        calls.append(model)
+        if model in ("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.1-flash-lite"):
+            raise RuntimeError(f"503 UNAVAILABLE on {model}")
+        return _fake_playlist_response("Hydrogen Mix")
+
+    mock_client = MagicMock()
+    mock_client.models.generate_content.side_effect = fake_generate
+
+    engine = VibeEngine(
+        api_key="fake-key",
+        model="gemini-3.5-flash-lite",
+        demo_mode=False,
+        genai_client=mock_client,
+        sleep_fn=sleeps.append,
+    )
+    result = engine.generate_playlist(history=_sample_history())
+
+    assert result.playlist_title == "Hydrogen Mix"
+    assert calls == [
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-3.8-flash",
+        "gemini-3.8-flash",
+        "gemini-3.1-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-4-hydrogen",
+    ]
+    assert sleeps == [1.0, 2.0, 1.0, 2.0, 1.0, 2.0]
+
+
+def test_non_retryable_error_fails_fast_without_fallback() -> None:
+    sleeps: list[float] = []
+    mock_client = MagicMock()
+    mock_client.models.generate_content.side_effect = RuntimeError("403 PERMISSION_DENIED")
+
+    engine = VibeEngine(
+        api_key="fake-key",
+        model="gemini-3.5-flash-lite",
+        demo_mode=False,
+        genai_client=mock_client,
+        sleep_fn=sleeps.append,
+    )
+    with pytest.raises(VibeEngineError, match="403 PERMISSION_DENIED"):
+        engine.generate_playlist(history=_sample_history())
+
+    assert sleeps == []
+    assert mock_client.models.generate_content.call_count == 1
