@@ -253,7 +253,7 @@ class VibeEngine:
     def __init__(
         self,
         api_key: str = "",
-        model: str = "gemini-2.5-flash",
+        model: str = "gemini-3.5-flash-lite",
         demo_mode: bool = False,
         genai_client: Any | None = None,
     ) -> None:

@@ -16,7 +16,7 @@ class Settings(BaseSettings):
 
     demo_mode: bool = True
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     ytm_auth_path: str = "browser.json"
     ytm_auth_json: str = ""
     api_auth_token: str = ""

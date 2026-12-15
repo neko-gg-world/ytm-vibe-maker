@@ -98,7 +98,7 @@ export function SettingsScreen({
     } catch (err) {
       setTestResult({
         connected: false,
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         message: err instanceof Error ? err.message : 'Connection test failed',
       });
     } finally {

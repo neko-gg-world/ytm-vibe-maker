@@ -100,7 +100,7 @@ export function PlaylistPreview({
 
         <div className="flex-1 min-w-0">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-[#FA243C]">
-            VibeSync AI · Gemini 2.5 Flash · {preview.tracks.length} Songs
+            VibeSync AI · Gemini 3.5 Flash Lite · {preview.tracks.length} Songs
           </p>
           <input
             id="playlist-title"

@@ -1,6 +1,6 @@
 # VibeSync — AI YouTube Music Playlist Maker
 
-VibeSync analyzes your rolling 7-day YouTube Music listening history, blends it with an optional **Current Vibe Seed Track** and **Mood Prompt**, and uses **Google Gemini (`gemini-2.5-flash`)** to curate a fresh 20–25 track playlist that you can preview, tweak, and save directly to YouTube Music.
+VibeSync analyzes your rolling 7-day YouTube Music listening history, blends it with an optional **Current Vibe Seed Track** and **Mood Prompt**, and uses **Google Gemini (`gemini-3.5-flash-lite`)** to curate a fresh 20–25 track playlist that you can preview, tweak, and save directly to YouTube Music.
 
 ## Features
 

@@ -171,7 +171,7 @@ export function PlaylistView({
           textAlign="center"
         />
         <Text style={styles.subtitle}>
-          VibeSync AI · Gemini 2.5 Flash · {preview.tracks.length} Songs
+          VibeSync AI · Gemini 3.5 Flash Lite · {preview.tracks.length} Songs
         </Text>
         <Text style={styles.vibeAnalysis}>{preview.vibe_analysis}</Text>
 
